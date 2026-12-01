@@ -22,6 +22,12 @@ import matplotlib.pyplot as plt
 # numpy pozwala wygodnie tworzyć tablice liczb i wykonywać obliczenia matematyczne.
 import numpy as np
 
+import os
+import subprocess
+import sys
+import tkinter as tk
+from tkinter import messagebox, ttk
+
 
 class DataError(Exception):
     """
@@ -272,45 +278,232 @@ class FunctionPlot(PointData):
 
 
 class Application:
-    """Klasa obsługująca menu i działanie całego programu."""
+    """Klasa obsługująca pełny interfejs graficzny programu."""
 
     def __init__(self):
-        # Jeden obiekt aplikacji przechowuje obiekt wykresu i danych.
         self.plot = FunctionPlot()
 
-    def run(self) -> None:
-        """Wyświetla menu i wykonuje wybraną przez użytkownika czynność."""
+        self.root = tk.Tk()
+        self.root.title("Wykres funkcji arcus cosinus")
+        self.root.geometry("650x620")
+        self.root.resizable(True, True)
 
-        print("= Wykres funkcji arcus cosinus =")
-        print("1. Wygeneruj punkty i zapisz do CSV")
-        print("2. Odczytaj dane i wygeneruj wykres PDF")
+        title = tk.Label(
+            self.root,
+            text="Wykres funkcji arcus cosinus",
+            font=("Segoe UI", 16, "bold")
+        )
+        title.pack(pady=(12, 4))
 
-        # input pobiera wybór użytkownika z klawiatury jako tekst.
-        # strip usuwa możliwe spacje na początku i końcu wpisanej wartości.
-        choice = input("Wybierz opcję (1 lub 2): ").strip()
+        description = tk.Label(
+            self.root,
+            text="Dziedzina: x ∈ [-1, 1]  •  Wynik: y ∈ [0, π]  •  Jednostka: radiany",
+            font=("Segoe UI", 10)
+        )
+        description.pack(pady=(0, 10))
+
+        notebook = ttk.Notebook(self.root)
+        notebook.pack(fill="both", expand=True, padx=12, pady=5)
+
+        generated_tab = ttk.Frame(notebook, padding=15)
+        custom_tab = ttk.Frame(notebook, padding=15)
+        notebook.add(generated_tab, text="Generowanie punktów")
+        notebook.add(custom_tab, text="Własne punkty")
+
+        tk.Label(generated_tab, text="Liczba punktów:").grid(row=0, column=0, sticky="w")
+        self.point_count = tk.Entry(generated_tab, width=15)
+        self.point_count.insert(0, "401")
+        self.point_count.grid(row=0, column=1, padx=8, pady=5, sticky="w")
+
+        tk.Label(
+            generated_tab,
+            text="Minimum 2 punkty. Punkty zostaną rozmieszczone równo od -1 do 1.",
+            foreground="#555555"
+        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(3, 12))
+
+        tk.Button(
+            generated_tab,
+            text="Wygeneruj i zapisz punkty",
+            command=self.generate_generated_points
+        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=5)
+
+        tk.Label(custom_tab, text="Wartości x:").grid(row=0, column=0, sticky="nw")
+        self.custom_x = tk.Text(custom_tab, width=45, height=5)
+        self.custom_x.grid(row=1, column=0, sticky="we", pady=5)
+        self.custom_x.insert("1.0", "-1, -0.5, 0, 0.5, 1")
+
+        custom_hint = tk.Label(
+            custom_tab,
+            text="Wpisuj liczby oddzielone przecinkami lub spacjami. Dozwolone: od -1 do 1.",
+            foreground="#555555",
+            justify="left"
+        )
+        custom_hint.grid(row=2, column=0, sticky="w", pady=(3, 5))
+
+        self.custom_status = tk.Label(custom_tab, text="Wprowadź wartości x.", foreground="#555555")
+        self.custom_status.grid(row=3, column=0, sticky="w", pady=(0, 5))
+
+        tk.Button(
+            custom_tab,
+            text="Zapisz własne punkty",
+            command=self.generate_custom_points
+        ).grid(row=4, column=0, sticky="w", pady=5)
+
+        self.custom_x.bind("<<Modified>>", self.validate_custom_values)
+
+        action_frame = tk.Frame(self.root)
+        action_frame.pack(pady=8)
+
+        tk.Button(
+            action_frame,
+            text="Wygeneruj PDF i otwórz",
+            command=self.generate_and_open_pdf,
+            font=("Segoe UI", 10, "bold"),
+            padx=12,
+            pady=6
+        ).pack(side="left", padx=5)
+
+        tk.Button(
+            action_frame,
+            text="Wyczyść komunikaty",
+            command=self.clear_log,
+            padx=12,
+            pady=6
+        ).pack(side="left", padx=5)
+
+        self.status_text = tk.Text(self.root, height=8, width=75)
+        self.status_text.pack(fill="both", expand=False, padx=12, pady=(5, 12))
+
+        self.log("Gotowe. Wygeneruj punkty lub wprowadź własne wartości x.")
+        self.root.mainloop()
+
+    def log(self, message: str) -> None:
+        self.status_text.insert(tk.END, message + "\n")
+        self.status_text.see(tk.END)
+
+    def clear_log(self) -> None:
+        self.status_text.delete("1.0", tk.END)
+
+    def validate_custom_values(self, event=None) -> bool:
+        """Sprawdza wartości własne na bieżąco i podpowiada poprawny format."""
+        widget = self.custom_x
+        widget.edit_modified(False)
+
+        text = widget.get("1.0", tk.END).strip()
+        if not text:
+            self.custom_status.config(text="Podpowiedź: wpisz np. -1, -0.5, 0, 0.5, 1", foreground="#555555")
+            return False
+
+        normalized = text.replace(",", " ").replace(";", " ")
+        parts = normalized.split()
+        valid = True
+        parsed = []
+
+        for part in parts:
+            try:
+                value = float(part.replace(",", "."))
+            except ValueError:
+                valid = False
+                break
+
+            if not math.isfinite(value) or value < -1.0 or value > 1.0:
+                valid = False
+                break
+            parsed.append(value)
+
+        if valid and parsed:
+            self.custom_status.config(
+                text=f"OK — {len(parsed)} poprawnych wartości. Przykładowa liczba punktów: {len(parsed)}.",
+                foreground="#087830"
+            )
+            return True
+
+        self.custom_status.config(
+            text="Błąd — używaj liczb z przedziału [-1, 1], np. -0.75 albo 0.25.",
+            foreground="#c62828"
+        )
+        return False
+
+    def parse_custom_values(self) -> list[float]:
+        text = self.custom_x.get("1.0", tk.END).strip()
+        if not text:
+            raise DataError("Nie wpisano żadnej wartości x.")
+
+        normalized = text.replace(",", " ").replace(";", " ")
+        parts = normalized.split()
 
         try:
-            if choice == "1":
-                # Wygenerowanie listy współrzędnych i zapis do pliku CSV.
-                points = self.plot.generate_points()
-                self.plot.save_points(points)
-                print(f"Wygenerowano {len(points)} punktów.")
-                print(f"Zapisano dane do: {self.plot.filename}")
+            values = [float(part.replace(",", ".")) for part in parts]
+        except ValueError as error:
+            raise DataError("Wartości x muszą być liczbami, np. -0.5, 0 lub 1.") from error
 
-            elif choice == "2":
-                # Wyświetlenie opisów funkcji i utworzenie wykresu PDF.
-                print(self.plot.function.description())
-                self.plot.plot_saved_points()
+        for value in values:
+            if not math.isfinite(value):
+                raise DataError("Wartość x musi być liczbą skończoną.")
+            if value < -1.0 or value > 1.0:
+                raise DataError(f"Wartość x={value} jest poza dziedziną [-1, 1].")
 
-            else:
-                print("Błąd: wybierz 1 albo 2.")
+        return values
 
-        # Przechwycenie własnego wyjątku DataError i pokazanie czytelnego komunikatu.
+    def generate_generated_points(self) -> None:
+        self.clear_log()
+
+        try:
+            text = self.point_count.get().strip()
+            number_of_points = int(text)
+            points = self.plot.generate_points(number_of_points)
+            self.plot.save_points(points)
+            self.log(f"Wygenerowano i zapisano {len(points)} punktów do: {self.plot.filename}")
+        except ValueError:
+            messagebox.showerror("Błąd", "Liczba punktów musi być liczbą całkowitą.")
+            self.log("Błąd: liczba punktów musi być liczbą całkowitą.")
         except DataError as error:
-            print(f"Błąd: {error}")
+            messagebox.showerror("Błąd", str(error))
+            self.log(f"Błąd: {error}")
+
+    def generate_custom_points(self) -> None:
+        self.clear_log()
+
+        try:
+            x_values = self.parse_custom_values()
+            y_values = self.plot.function.calculate(np.array(x_values))
+            points = [(float(x), float(y)) for x, y in zip(x_values, y_values)]
+            self.plot.save_points(points)
+
+            self.log(f"Zapisano {len(points)} własnych punktów do: {self.plot.filename}")
+            for x, y in points:
+                self.log(f"x = {x:.12g}, y = {y:.12g}")
+        except DataError as error:
+            messagebox.showerror("Błąd", str(error))
+            self.log(f"Błąd: {error}")
+
+    def generate_and_open_pdf(self) -> None:
+        self.clear_log()
+
+        try:
+            if not self.plot.filename.exists():
+                raise DataError("Najpierw wygeneruj punkty lub własne punkty.")
+
+            output_pdf = Path("wykres_arccos.pdf").resolve()
+            self.plot.plot_saved_points(str(output_pdf))
+
+            if sys.platform == "win32":
+                os.startfile(str(output_pdf))
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(output_pdf)])
+            else:
+                subprocess.Popen(["xdg-open", str(output_pdf)])
+
+            self.log(f"Wygenerowano i otwarto plik: {output_pdf}")
+        except DataError as error:
+            messagebox.showerror("Błąd", str(error))
+            self.log(f"Błąd: {error}")
+        except Exception as error:
+            messagebox.showerror("Błąd", f"Nie udało się otworzyć PDF: {error}")
+            self.log(f"Błąd: {error}")
 
 
 # Warunek wykonuje poniższy kod tylko przy bezpośrednim uruchomieniu pliku.
 # Nie uruchamia menu automatycznie, gdy plik zostanie zaimportowany przez inny moduł.
 if __name__ == "__main__":
-    Application().run()
+    Application()
