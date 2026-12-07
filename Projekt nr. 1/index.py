@@ -14,9 +14,8 @@ from pathlib import Path
 # matplotlib służy do tworzenia wykresów i zapisywania ich do pliku PDF.
 import matplotlib
 
-# Tryb "Agg" pozwala tworzyć wykresy bez otwierania osobnego okna graficznego.
-# Jest przydatny w środowisku szkolnym i podczas uruchamiania programu z terminala.
-matplotlib.use("Agg")
+# Tryb graficzny Tkinter — wykres zostaje osadzony bezpośrednio w oknie programu.
+matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 
 # numpy pozwala wygodnie tworzyć tablice liczb i wykonywać obliczenia matematyczne.
@@ -26,7 +25,10 @@ import os
 import subprocess
 import sys
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
+from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
 
 
 class DataError(Exception):
@@ -278,229 +280,344 @@ class FunctionPlot(PointData):
 
 
 class Application:
-    """Klasa obsługująca pełny interfejs graficzny programu."""
+    """Interaktywny interfejs: lista punktów po lewej i wykres po prawej."""
 
     def __init__(self):
         self.plot = FunctionPlot()
+        self.points: list[tuple[float, float]] = []
 
         self.root = tk.Tk()
         self.root.title("Wykres funkcji arcus cosinus")
-        self.root.geometry("650x620")
+        self.root.geometry("1100x620")
+        self.root.minsize(850, 520)
         self.root.resizable(True, True)
 
-        title = tk.Label(
-            self.root,
-            text="Wykres funkcji arcus cosinus",
-            font=("Segoe UI", 16, "bold")
-        )
-        title.pack(pady=(12, 4))
+        left = ttk.Frame(self.root, padding=10)
+        left.pack(side="left", fill="y")
 
-        description = tk.Label(
-            self.root,
-            text="Dziedzina: x ∈ [-1, 1]  •  Wynik: y ∈ [0, π]  •  Jednostka: radiany",
-            font=("Segoe UI", 10)
-        )
-        description.pack(pady=(0, 10))
+        ttk.Label(left, text="Dodawanie punktów", font=("Segoe UI", 11, "bold")).pack(anchor="w")
 
-        notebook = ttk.Notebook(self.root)
-        notebook.pack(fill="both", expand=True, padx=12, pady=5)
+        entry_row = ttk.Frame(left)
+        entry_row.pack(fill="x", pady=(5, 3))
+        ttk.Label(entry_row, text="Wartość x:").pack(side="left")
+        self.custom_x = ttk.Entry(entry_row, width=12)
+        self.custom_x.pack(side="left", padx=(6, 6))
+        self.custom_x.bind("<Return>", lambda event: self.add_manual_point())
+        ttk.Button(entry_row, text="Dodaj punkt", command=self.add_manual_point).pack(side="left")
 
-        generated_tab = ttk.Frame(notebook, padding=15)
-        custom_tab = ttk.Frame(notebook, padding=15)
-        notebook.add(generated_tab, text="Generowanie punktów")
-        notebook.add(custom_tab, text="Własne punkty")
-
-        tk.Label(generated_tab, text="Liczba punktów:").grid(row=0, column=0, sticky="w")
-        self.point_count = tk.Entry(generated_tab, width=15)
-        self.point_count.insert(0, "401")
-        self.point_count.grid(row=0, column=1, padx=8, pady=5, sticky="w")
-
-        tk.Label(
-            generated_tab,
-            text="Minimum 2 punkty. Punkty zostaną rozmieszczone równo od -1 do 1.",
-            foreground="#555555"
-        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(3, 12))
-
-        tk.Button(
-            generated_tab,
-            text="Wygeneruj i zapisz punkty",
-            command=self.generate_generated_points
-        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=5)
-
-        tk.Label(custom_tab, text="Wartości x:").grid(row=0, column=0, sticky="nw")
-        self.custom_x = tk.Text(custom_tab, width=45, height=5)
-        self.custom_x.grid(row=1, column=0, sticky="we", pady=5)
-        self.custom_x.insert("1.0", "-1, -0.5, 0, 0.5, 1")
-
-        custom_hint = tk.Label(
-            custom_tab,
-            text="Wpisuj liczby oddzielone przecinkami lub spacjami. Dozwolone: od -1 do 1.",
+        ttk.Label(
+            left,
+            text="Kliknij wykres lub wpisz x z przedziału [-1, 1].",
             foreground="#555555",
-            justify="left"
+            wraplength=300,
+        ).pack(anchor="w", pady=(2, 7))
+
+        columns = ("x", "y", "stopnie")
+        self.table = ttk.Treeview(left, columns=columns, show="headings", height=16, selectmode="extended")
+        self.table.heading("x", text="x")
+        self.table.heading("y", text="arccos [rad]")
+        self.table.heading("stopnie", text="[°]")
+        self.table.column("x", width=80, anchor="e")
+        self.table.column("y", width=100, anchor="e")
+        self.table.column("stopnie", width=75, anchor="e")
+        self.table.pack(fill="both", expand=True)
+        self.table.bind("<Delete>", lambda event: self.delete_selected())
+
+        buttons = ttk.Frame(left)
+        buttons.pack(fill="x", pady=(8, 0))
+        ttk.Button(buttons, text="Usuń zaznaczony", command=self.delete_selected).pack(side="left")
+        ttk.Button(buttons, text="Usuń wszystkie", command=self.clear_all).pack(side="left", padx=(6, 0))
+
+        pdf_row = ttk.Frame(left)
+        pdf_row.pack(fill="x", pady=(8, 0))
+        ttk.Button(pdf_row, text="Pobierz PDF", command=self.export_pdf).pack(side="left")
+
+        csv_row = ttk.Frame(left)
+        csv_row.pack(fill="x", pady=(6, 0))
+        ttk.Button(csv_row, text="Otwórz CSV", command=self.open_csv).pack(side="left")
+        ttk.Button(csv_row, text="Zapisz CSV jako", command=self.save_csv_as).pack(side="left", padx=(6, 0))
+
+        self.status = tk.StringVar(value="Gotowe. Kliknij wykres albo wpisz punkt.")
+        ttk.Label(left, textvariable=self.status, foreground="#555555", wraplength=300, justify="left").pack(
+            anchor="w", pady=(8, 0)
         )
-        custom_hint.grid(row=2, column=0, sticky="w", pady=(3, 5))
 
-        self.custom_status = tk.Label(custom_tab, text="Wprowadź wartości x.", foreground="#555555")
-        self.custom_status.grid(row=3, column=0, sticky="w", pady=(0, 5))
+        self.csv_label = tk.StringVar(value="CSV: " + str(self.plot.filename.resolve()))
+        ttk.Label(left, textvariable=self.csv_label, foreground="#555555", wraplength=300, justify="left").pack(
+            anchor="w", pady=(5, 0)
+        )
 
-        tk.Button(
-            custom_tab,
-            text="Zapisz własne punkty",
-            command=self.generate_custom_points
-        ).grid(row=4, column=0, sticky="w", pady=5)
+        right = ttk.Frame(self.root, padding=(0, 10, 10, 10))
+        right.pack(side="right", fill="both", expand=True)
 
-        self.custom_x.bind("<<Modified>>", self.validate_custom_values)
+        self.figure = Figure(figsize=(7.2, 5.8), dpi=100)
+        self.ax = self.figure.add_subplot(111)
+        self.canvas = FigureCanvasTkAgg(self.figure, master=right)
+        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.canvas.mpl_connect("button_press_event", self.on_plot_click)
 
-        action_frame = tk.Frame(self.root)
-        action_frame.pack(pady=8)
-
-        tk.Button(
-            action_frame,
-            text="Wygeneruj PDF i otwórz",
-            command=self.generate_and_open_pdf,
-            font=("Segoe UI", 10, "bold"),
-            padx=12,
-            pady=6
-        ).pack(side="left", padx=5)
-
-        tk.Button(
-            action_frame,
-            text="Wyczyść komunikaty",
-            command=self.clear_log,
-            padx=12,
-            pady=6
-        ).pack(side="left", padx=5)
-
-        self.status_text = tk.Text(self.root, height=8, width=75)
-        self.status_text.pack(fill="both", expand=False, padx=12, pady=(5, 12))
-
-        self.log("Gotowe. Wygeneruj punkty lub wprowadź własne wartości x.")
+        self.load_saved_points()
+        self.refresh()
+        self.custom_x.focus_set()
         self.root.mainloop()
 
-    def log(self, message: str) -> None:
-        self.status_text.insert(tk.END, message + "\n")
-        self.status_text.see(tk.END)
-
-    def clear_log(self) -> None:
-        self.status_text.delete("1.0", tk.END)
-
-    def validate_custom_values(self, event=None) -> bool:
-        """Sprawdza wartości własne na bieżąco i podpowiada poprawny format."""
-        widget = self.custom_x
-        widget.edit_modified(False)
-
-        text = widget.get("1.0", tk.END).strip()
+    def parse_x(self, text: str) -> float:
+        text = text.strip().replace(",", ".")
         if not text:
-            self.custom_status.config(text="Podpowiedź: wpisz np. -1, -0.5, 0, 0.5, 1", foreground="#555555")
-            return False
-
-        normalized = text.replace(",", " ").replace(";", " ")
-        parts = normalized.split()
-        valid = True
-        parsed = []
-
-        for part in parts:
-            try:
-                value = float(part.replace(",", "."))
-            except ValueError:
-                valid = False
-                break
-
-            if not math.isfinite(value) or value < -1.0 or value > 1.0:
-                valid = False
-                break
-            parsed.append(value)
-
-        if valid and parsed:
-            self.custom_status.config(
-                text=f"OK — {len(parsed)} poprawnych wartości. Przykładowa liczba punktów: {len(parsed)}.",
-                foreground="#087830"
-            )
-            return True
-
-        self.custom_status.config(
-            text="Błąd — używaj liczb z przedziału [-1, 1], np. -0.75 albo 0.25.",
-            foreground="#c62828"
-        )
-        return False
-
-    def parse_custom_values(self) -> list[float]:
-        text = self.custom_x.get("1.0", tk.END).strip()
-        if not text:
-            raise DataError("Nie wpisano żadnej wartości x.")
-
-        normalized = text.replace(",", " ").replace(";", " ")
-        parts = normalized.split()
-
+            raise DataError("Wpisz liczbę, np. 0,5.")
         try:
-            values = [float(part.replace(",", ".")) for part in parts]
+            value = float(text)
         except ValueError as error:
-            raise DataError("Wartości x muszą być liczbami, np. -0.5, 0 lub 1.") from error
+            raise DataError("To nie jest liczba. Spróbuj np. 0,5.") from error
+        if not math.isfinite(value):
+            raise DataError("Wartość musi być liczbą skończoną.")
+        if value < -1.0 or value > 1.0:
+            raise DataError("Wartość x musi należeć do przedziału [-1, 1].")
+        return value
 
-        for value in values:
-            if not math.isfinite(value):
-                raise DataError("Wartość x musi być liczbą skończoną.")
-            if value < -1.0 or value > 1.0:
-                raise DataError(f"Wartość x={value} jest poza dziedziną [-1, 1].")
-
-        return values
-
-    def generate_generated_points(self) -> None:
-        self.clear_log()
-
+    def add_manual_point(self) -> None:
         try:
-            text = self.point_count.get().strip()
-            number_of_points = int(text)
-            points = self.plot.generate_points(number_of_points)
-            self.plot.save_points(points)
-            self.log(f"Wygenerowano i zapisano {len(points)} punktów do: {self.plot.filename}")
-        except ValueError:
-            messagebox.showerror("Błąd", "Liczba punktów musi być liczbą całkowitą.")
-            self.log("Błąd: liczba punktów musi być liczbą całkowitą.")
+            x = self.parse_x(self.custom_x.get())
+            self.add_point(x)
+            self.custom_x.delete(0, tk.END)
+            self.custom_x.focus_set()
         except DataError as error:
             messagebox.showerror("Błąd", str(error))
-            self.log(f"Błąd: {error}")
+            self.status.set(str(error))
 
-    def generate_custom_points(self) -> None:
-        self.clear_log()
+    def on_plot_click(self, event) -> None:
+        if event.inaxes is not self.ax or event.xdata is None:
+            return
+        x = round(float(event.xdata), 4)
+        if -1.0 <= x <= 1.0:
+            self.add_point(x)
 
+    def add_point(self, x: float) -> None:
+        y = float(math.acos(x))
+        self.points.append((x, y))
+        self.save_points()
+        self.refresh()
+        self.status.set(
+            "Dodano punkt: x={:.4g}, y={:.4f} rad".format(x, y)
+        )
+
+    def delete_selected(self) -> None:
+        selected = self.table.selection()
+        if not selected:
+            self.status.set("Zaznacz jeden lub więcej punktów po lewej stronie.")
+            return
+
+        indexes = sorted((self.table.index(item) for item in selected), reverse=True)
+        for index in indexes:
+            del self.points[index]
+        self.save_points()
+        self.refresh()
+        self.status.set("Usunięto zaznaczone punkty: {}".format(len(indexes)))
+
+    def clear_all(self) -> None:
+        if not self.points:
+            self.status.set("Lista punktów jest już pusta.")
+            return
+        if not messagebox.askyesno("Potwierdzenie", "Usunąć wszystkie punkty z wykresu i CSV?"):
+            return
+        self.points = []
+        self.save_points()
+        self.refresh()
+        self.status.set("Wyczyszczono wszystkie punkty.")
+
+    def save_points(self) -> None:
         try:
-            x_values = self.parse_custom_values()
-            y_values = self.plot.function.calculate(np.array(x_values))
-            points = [(float(x), float(y)) for x, y in zip(x_values, y_values)]
-            self.plot.save_points(points)
-
-            self.log(f"Zapisano {len(points)} własnych punktów do: {self.plot.filename}")
-            for x, y in points:
-                self.log(f"x = {x:.12g}, y = {y:.12g}")
+            self.plot.save_points(self.points)
+            self.csv_label.set("CSV: " + str(self.plot.filename.resolve()))
         except DataError as error:
-            messagebox.showerror("Błąd", str(error))
-            self.log(f"Błąd: {error}")
+            messagebox.showerror("Błąd zapisu CSV", str(error))
+            self.status.set(str(error))
 
-    def generate_and_open_pdf(self) -> None:
-        self.clear_log()
-
+    def load_saved_points(self) -> None:
         try:
             if not self.plot.filename.exists():
-                raise DataError("Najpierw wygeneruj punkty lub własne punkty.")
+                self.save_points()
+                return
+            x_values, y_values = self.plot.load_points()
+            self.points = list(zip(x_values, y_values))
+        except DataError:
+            self.points = []
 
-            output_pdf = Path("wykres_arccos.pdf").resolve()
-            self.plot.plot_saved_points(str(output_pdf))
+    def format_number(self, value: float) -> str:
+        return "{:.4f}".format(value).rstrip("0").rstrip(".").replace(".", ",") or "0"
 
-            if sys.platform == "win32":
-                os.startfile(str(output_pdf))
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", str(output_pdf)])
-            else:
-                subprocess.Popen(["xdg-open", str(output_pdf)])
+    def refresh(self) -> None:
+        self.table.delete(*self.table.get_children())
+        for x, y in sorted(self.points, key=lambda point: point[0]):
+            degrees = math.degrees(y)
+            self.table.insert("", "end", values=(self.format_number(x), "{:.4f}".format(y).replace(".", ","), "{:.2f}".format(degrees).replace(".", ",")))
+        self.table.yview_moveto(1.0)
+        self.draw_plot()
 
-            self.log(f"Wygenerowano i otwarto plik: {output_pdf}")
+    def draw_plot(self) -> None:
+        ax = self.ax
+        ax.clear()
+
+        ax.set_title("Wykres funkcji arcus cosinus")
+        ax.set_xlabel("x")
+        ax.set_ylabel("y [rad]")
+
+        x_exact = np.linspace(-1.0, 1.0, 1000)
+        y_exact = self.plot.function.calculate(x_exact)
+        ax.plot(x_exact, y_exact, color="blue", linewidth=2, label="Punkty z pliku")
+        ax.plot(x_exact, y_exact, color="red", linestyle="--", linewidth=1.5, label="Właściwa funkcja arccos")
+
+        ax.set_xlim(-1.05, 1.05)
+        ax.set_ylim(-0.15, math.pi + 0.15)
+        ax.grid(True, linestyle="--", alpha=0.7)
+        ax.axhline(0, color="black", linewidth=0.6)
+        ax.axvline(0, color="black", linewidth=0.6)
+
+        if self.points:
+            px = np.array([point[0] for point in self.points])
+            py = np.array([point[1] for point in self.points])
+            ax.scatter(px, py, color="#eb6834", s=55, zorder=4, edgecolors="white", label="Dodane punkty")
+
+            font_size = max(5.5, 9.0 - len(px) / 8.0)
+            for index in np.argsort(px):
+                x = float(px[index])
+                y = float(py[index])
+                rank = int(index)
+                xytext = (6, 7) if rank % 2 == 0 else (-6, -12)
+                align = "left" if rank % 2 == 0 else "right"
+                ax.annotate(
+                    "({}; {:.3f})".format(self.format_number(x), y),
+                    (x, y),
+                    textcoords="offset points",
+                    xytext=xytext,
+                    ha=align,
+                    fontsize=font_size,
+                    zorder=5,
+                )
+
+        info = (
+            "y = arccos(x)\n"
+            "Dziedzina: [-1, 1]\n"
+            "Przeciwdziedzina: [0, π]\n"
+            "Wynik podany w radianach"
+        )
+        ax.text(
+            0.02, 0.03, info, transform=ax.transAxes, fontsize=9,
+            verticalalignment="bottom", bbox={"boxstyle": "round", "facecolor": "white", "alpha": 0.85}
+        )
+        ax.legend()
+        self.figure.tight_layout()
+        self.canvas.draw_idle()
+
+    def export_pdf(self) -> None:
+        initial_dir = str(self.plot.filename.resolve().parent)
+        path = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Zapisz wykres jako PDF",
+            defaultextension=".pdf",
+            filetypes=[("Pliki PDF", "*.pdf")],
+            initialdir=initial_dir,
+            initialfile="wykres_arccos.pdf",
+        )
+        if not path:
+            return
+
+        try:
+            with PdfPages(path) as pdf:
+                pdf.savefig(self.figure)
+
+                table_fig = Figure(figsize=(8.27, 11.69), dpi=100)
+                table_ax = table_fig.add_subplot(111)
+                table_ax.axis("off")
+                table_ax.set_title("Lista zaznaczonych punktów — arcus cosinus", fontsize=14, pad=20)
+
+                rows = []
+                for number, (x, y) in enumerate(sorted(self.points, key=lambda point: point[0]), start=1):
+                    rows.append([
+                        str(number),
+                        self.format_number(x),
+                        "{:.4f}".format(y).replace(".", ","),
+                        "{:.2f}".format(math.degrees(y)).replace(".", ","),
+                    ])
+
+                table = table_ax.table(
+                    cellText=rows,
+                    colLabels=["Nr", "x", "arccos [rad]", "arccos [°]"],
+                    loc="upper center",
+                    cellLoc="center",
+                )
+                table.auto_set_font_size(False)
+                table.set_fontsize(9)
+                table.scale(1, 1.35)
+                pdf.savefig(table_fig)
+
+            resolved_path = str(Path(path).resolve())
+            self.status.set("Zapisano PDF: " + resolved_path)
+            if messagebox.askyesno("PDF zapisany", "PDF został zapisany:\n{}\n\nCzy otworzyć plik?".format(resolved_path)):
+                self.open_file(resolved_path)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Błąd PDF", "Nie udało się zapisać PDF:\n{}".format(error))
+            self.status.set("Błąd zapisu PDF: {}".format(error))
+
+    def open_file(self, path: str) -> None:
+        if sys.platform == "win32":
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+
+    def open_csv(self) -> None:
+        initial_dir = str(self.plot.filename.resolve().parent)
+        path = filedialog.askopenfilename(
+            parent=self.root,
+            title="Otwórz plik CSV z punktami",
+            filetypes=[("Pliki CSV", "*.csv"), ("Wszystkie pliki", "*")],
+            initialdir=initial_dir,
+        )
+        if not path:
+            return
+
+        previous_filename = self.plot.filename
+        selected_filename = Path(path).resolve()
+
+        try:
+            self.plot.filename = selected_filename
+            x_values, y_values = self.plot.load_points()
+            self.points = list(zip(x_values, y_values))
+            self.refresh()
+            self.csv_label.set("CSV: " + str(selected_filename))
+            self.status.set("Otwarto i aktywne nadpisywanie: " + str(selected_filename))
         except DataError as error:
-            messagebox.showerror("Błąd", str(error))
-            self.log(f"Błąd: {error}")
-        except Exception as error:
-            messagebox.showerror("Błąd", f"Nie udało się otworzyć PDF: {error}")
-            self.log(f"Błąd: {error}")
+            self.plot.filename = previous_filename
+            messagebox.showerror("Błąd pliku CSV", str(error))
+            self.status.set(str(error))
+
+    def save_csv_as(self) -> None:
+        initial_dir = str(self.plot.filename.resolve().parent)
+        path = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Zapisz punkty do CSV",
+            defaultextension=".csv",
+            filetypes=[("Pliki CSV", "*.csv")],
+            initialdir=initial_dir,
+            initialfile=self.plot.filename.name,
+        )
+        if not path:
+            return
+
+        previous_filename = self.plot.filename
+        selected_filename = Path(path).resolve()
+
+        try:
+            self.plot.filename = selected_filename
+            self.plot.save_points(self.points)
+            self.csv_label.set("CSV: " + str(selected_filename))
+            self.status.set("Zapisano i aktywne nadpisywanie: " + str(selected_filename))
+        except DataError as error:
+            self.plot.filename = previous_filename
+            messagebox.showerror("Błąd zapisu CSV", str(error))
+            self.status.set(str(error))
 
 
 # Warunek wykonuje poniższy kod tylko przy bezpośrednim uruchomieniu pliku.
