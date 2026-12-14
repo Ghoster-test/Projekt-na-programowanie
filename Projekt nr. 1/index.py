@@ -48,94 +48,100 @@ class PointData:
     pary współrzędnych (x, y).
     """
 
-    def __init__(self, filename: str = "punkty_arccos.csv"):
-        # Nazwa pliku domyślnie jest zamieniana na obiekt klasy Path.
-        # Dzięki temu lepiej działają sprawdzanie istnienia pliku i operacje otwarcia.
+    def __init__(self, filename: str = None):
+        # Plik jest domyślnie przechowywany obok programu, niezależnie od
+        # katalogu, z którego uruchomiono skrypt.
+        if filename is None:
+            filename = str(Path(__file__).resolve().parent / "punkty_arccos.csv")
         self.filename = Path(filename)
 
     def save_points(self, points: list[tuple[float, float]]) -> None:
-        """Zapisuje listę punktów do pliku CSV."""
+        """Zapisuje wyłącznie podane punkty użytkownika do pliku CSV."""
 
         try:
-            # "w" oznacza zapis - istniejąca zawartość pliku zostanie zastąpiona.
-            # newline="" zapobiega dodatkowym pustym wierszom w niektórych systemach.
-            # encoding="utf-8" pozwala poprawnie zapisują polskie znaki i symbole.
-            with self.filename.open("w", newline="", encoding="utf-8") as file:
-                writer = csv.writer(file)
+            unique_points: list[tuple[float, float]] = []
+            seen: set[float] = set()
+            for x, y in points:
+                if not math.isfinite(x) or not math.isfinite(y):
+                    raise DataError("Nie można zapisać punktu o wartości nieskończonej.")
+                if x < -1.0 or x > 1.0:
+                    raise DataError("Wartość x musi należeć do przedziału [-1, 1].")
+                key = round(x, 12)
+                if key not in seen:
+                    seen.add(key)
+                    unique_points.append((x, float(math.acos(x))))
 
-                # Pierwszy wiersz to nagłówek opisujący zawartość kolumn.
+            with self.filename.open("w", newline="", encoding="utf-8-sig") as file:
+                writer = csv.writer(file, delimiter=",")
                 writer.writerow(["x", "y"])
-
-                # Rozpakowanie każdej pary (x, y) zapisanej na liście punktów.
-                for x, y in points:
-                    # Nie zapisujemy liczby NaN ani nieskończoności.
-                    if not math.isfinite(x) or not math.isfinite(y):
-                        raise DataError("Nie można zapisać punktu o wartości nieskończonej.")
-
-                    # format(..., ".12g") ogranicza liczbę znaków do 12 cyfr
-                    # i ułatwia późniejsze odczytanie danych.
+                for x, y in unique_points:
                     writer.writerow([format(x, ".12g"), format(y, ".12g")])
 
-        # OSError obsługuje problemy systemowe, np. brak uprawnień do zapisu.
         except OSError as error:
             raise DataError(f"Nie udało się zapisać pliku: {error}") from error
 
     def load_points(self) -> tuple[list[float], list[float]]:
-        """Odczytuje i sprawdza wszystkie punkty zapisane w pliku CSV."""
+        """Odczytuje CSV z nagłówkiem x,y, innym układem kolumn lub plik bez nagłówka."""
 
-        # Zapobieganie odczytaniu pliku, którego nie ma na dysku.
         if not self.filename.exists():
             raise DataError(f"Brak pliku: {self.filename}")
 
-        # Oddzielne listy są używane, ponieważ wykres oczekuje osobnych wartości x i y.
         x_values: list[float] = []
         y_values: list[float] = []
 
         try:
-            # "r" oznacza tryb odczytu pliku.
-            with self.filename.open("r", newline="", encoding="utf-8") as file:
-                reader = csv.reader(file)
+            with self.filename.open("r", newline="", encoding="utf-8-sig") as file:
+                sample = file.read(4096)
+                file.seek(0)
+
+                if not sample.strip():
+                    raise DataError("Plik jest pusty.")
 
                 try:
-                    # Pobieramy pierwszy wiersz jako nagłówek.
-                    header = next(reader)
-                except StopIteration as error:
-                    raise DataError("Plik jest pusty.") from error
+                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+                except csv.Error:
+                    dialect = csv.excel
 
-                # strip usuwa zbędne spacje, lower zamienia litery na małe.
-                # Dzięki temu nagłówek x,y jest wymagany, ale wielkość liter nie ma znaczenia.
-                if [text.strip().lower() for text in header] != ["x", "y"]:
-                    raise DataError("Nieprawidłowy nagłówek. Oczekiwano: x,y")
+                reader = csv.reader(file, dialect)
+                rows = list(reader)
 
-                # enumerate zaczyna numerowanie od 2, ponieważ pierwszy wiersz to nagłówek.
-                for number, row in enumerate(reader, start=2):
-                    # Każdy wiersz danych musi mieć dokładnie dwie kolumny.
-                    if len(row) != 2:
-                        raise DataError(f"Wiersz {number}: oczekiwane są dwie wartości.")
+            if not rows:
+                raise DataError("Plik jest pusty.")
 
-                    try:
-                        # Zamiana tekstu odczytanego z pliku na liczby zmiennoprzecinkowe.
-                        x = float(row[0].strip())
-                        y = float(row[1].strip())
-                    except ValueError as error:
-                        raise DataError(f"Wiersz {number}: dane nie są liczbami.") from error
+            first_normalized = [str(value).strip().lower().replace(" ", "") for value in rows[0]]
+            has_header = bool(first_normalized) and first_normalized[0] in ("x", "argument", "wartoscx")
+            data_rows = rows[1:] if has_header else rows
 
-                    # Sprawdzenie, czy liczby nie są NaN lub nieskończonością.
-                    if not math.isfinite(x) or not math.isfinite(y):
-                        raise DataError(f"Wiersz {number}: niedozwolona wartość.")
+            seen: set[float] = set()
+            for number, row in enumerate(data_rows, start=(2 if has_header else 1)):
+                if not row or all(not str(value).strip() for value in row):
+                    continue
+                if len(row) < 1:
+                    raise DataError(f"Wiersz {number}: brakuje wartości x.")
 
-                    # Dodanie poprawnie zweryfikowanych wartości do list.
+                try:
+                    x = float(str(row[0]).strip().replace(" ", "").replace("\u00a0", "").replace(",", "."))
+                except ValueError as error:
+                    raise DataError(f"Wiersz {number}: wartość x nie jest liczbą.") from error
+
+                if not math.isfinite(x):
+                    raise DataError(f"Wiersz {number}: niedozwolona wartość.")
+                if x < -1.0 or x > 1.0:
+                    raise DataError(f"Wiersz {number}: wartość x musi należeć do przedziału [-1, 1].")
+
+                y = float(math.acos(x))
+                key = round(x, 12)
+                if key not in seen:
+                    seen.add(key)
                     x_values.append(x)
                     y_values.append(y)
 
         except OSError as error:
             raise DataError(f"Nie udało się odczytać pliku: {error}") from error
 
-        # Plik może zawierać nagłówek, ale nie mieć żadnych punktów danych.
         if not x_values:
             raise DataError("Plik nie zawiera żadnych punktów.")
 
-        # Zwrócenie dwóch list gotowych do narysowania wykresu.
         return x_values, y_values
 
 
@@ -190,8 +196,9 @@ class FunctionPlot(PointData):
     Przechowuje obiekt ArcCosFunction i wykorzystuje jego metodę calculate.
     """
 
-    def __init__(self, filename: str = "punkty_arccos.csv"):
-        # super().__init__ uruchamia konstruktor klasy bazowej PointData.
+    def __init__(self, filename: str = None):
+        if filename is None:
+            filename = str(Path(__file__).resolve().parent / "punkty_arccos.csv")
         super().__init__(filename)
 
         # Utworzenie obiektu funkcji matematycznej.
@@ -394,6 +401,10 @@ class Application:
 
     def add_point(self, x: float) -> None:
         y = float(math.acos(x))
+        key = round(x, 12)
+        if any(round(existing_x, 12) == key for existing_x, _ in self.points):
+            self.status.set("Ten punkt już znajduje się na liście.")
+            return
         self.points.append((x, y))
         self.save_points()
         self.refresh()
@@ -439,6 +450,18 @@ class Application:
                 self.save_points()
                 return
             x_values, y_values = self.plot.load_points()
+
+            # Stare wersje programu mogły zapisać wygenerowaną krzywą jako
+            # tysiące punktów. Nie traktujemy jej jako listy punktów użytkownika.
+            if len(x_values) > 200:
+                differences = [x_values[index + 1] - x_values[index]
+                              for index in range(len(x_values) - 1)]
+                if differences and max(difference for difference in differences) - min(difference for difference in differences) < 1e-3:
+                    self.points = []
+                    self.save_points()
+                    self.status.set("Usunięto wygenerowaną listę setek punktów.")
+                    return
+
             self.points = list(zip(x_values, y_values))
         except DataError:
             self.points = []

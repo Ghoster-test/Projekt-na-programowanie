@@ -63,6 +63,11 @@ class ArccosApp:
         pdf_row.pack(fill=tk.X, pady=(6, 0))
         ttk.Button(pdf_row, text="Pobierz PDF", command=self.export_pdf).pack(side=tk.LEFT)
 
+        csv_row = ttk.Frame(left)
+        csv_row.pack(fill=tk.X, pady=(6, 0))
+        ttk.Button(csv_row, text="Otwórz CSV", command=self.open_csv).pack(side=tk.LEFT)
+        ttk.Button(csv_row, text="Zapisz CSV jako", command=self.save_csv_as).pack(side=tk.LEFT, padx=6)
+
         self.file_label = tk.StringVar(value="Plik CSV: " + CSV_FILE)
         ttk.Label(left, textvariable=self.file_label, wraplength=300, foreground="#555555").pack(
             anchor="w", pady=(10, 0)
@@ -109,6 +114,10 @@ class ArccosApp:
             self.add_point(x)
 
     def add_point(self, x):
+        key = round(float(x), 12)
+        if any(round(float(existing), 12) == key for existing in self.points):
+            self.status.set("Ten punkt już znajduje się na liście.")
+            return
         self.points.append(x)
         self.save_csv()
         self.refresh()
@@ -244,28 +253,91 @@ class ArccosApp:
 
     def save_csv(self):
         try:
-            with open(CSV_FILE, "w", newline="", encoding="utf-8") as handle:
-                writer = csv.writer(handle, delimiter=CSV_DELIMITER)
-                writer.writerow(["x", "arccos_rad", "arccos_deg"])
-                for x in self.points:
-                    rad = math.acos(x)
-                    writer.writerow([x, round(rad, 6), round(math.degrees(rad), 4)])
+            unique = []
+            seen = set()
+            for x in self.points:
+                key = round(float(x), 12)
+                if key not in seen:
+                    seen.add(key)
+                    unique.append(float(x))
+            with open(CSV_FILE, "w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.writer(handle, delimiter=",")
+                writer.writerow(["x", "y"])
+                for x in unique:
+                    writer.writerow([format(x, ".12g"), format(math.acos(x), ".12g")])
         except OSError as error:
             self.status.set("Nie udało się zapisać pliku CSV: {}".format(error))
+
+    def save_csv_as(self):
+        path = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Zapisz jako CSV",
+            defaultextension=".csv",
+            filetypes=[("Plik CSV", "*.csv")],
+            initialfile="punkty_arccos.csv",
+            initialdir=os.path.dirname(CSV_FILE),
+        )
+        if not path:
+            return
+        global CSV_FILE
+        CSV_FILE = path
+        self.file_label.set("Plik CSV: " + CSV_FILE)
+        self.save_csv()
+
+    def open_csv(self):
+        path = filedialog.askopenfilename(
+            parent=self.root,
+            title="Otwórz plik CSV",
+            filetypes=[("Plik CSV", "*.csv")],
+            initialdir=os.path.dirname(CSV_FILE),
+        )
+        if not path:
+            return
+        global CSV_FILE
+        CSV_FILE = path
+        self.file_label.set("Plik CSV: " + CSV_FILE)
+        self.load_csv()
+        self.refresh()
 
     def load_csv(self):
         if not os.path.exists(CSV_FILE):
             return
         try:
-            with open(CSV_FILE, newline="", encoding="utf-8") as handle:
-                reader = csv.DictReader(handle, delimiter=CSV_DELIMITER)
-                for row in reader:
-                    try:
-                        x = float(str(row["x"]).replace(",", "."))
-                    except (KeyError, ValueError):
-                        continue
-                    if -1 <= x <= 1:
-                        self.points.append(x)
+            with open(CSV_FILE, "r", newline="", encoding="utf-8-sig") as handle:
+                sample = handle.read(4096)
+                handle.seek(0)
+                try:
+                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+                except csv.Error:
+                    dialect = csv.excel
+                rows = list(csv.reader(handle, dialect))
+
+            if not rows:
+                self.status.set("Plik CSV jest pusty.")
+                return
+
+            first = [str(value).strip().lower().replace(" ", "") for value in rows[0]]
+            has_header = bool(first) and first[0] in ("x", "argument", "wartoscx")
+            data_rows = rows[1:] if has_header else rows
+
+            loaded = []
+            seen = set()
+            for number, row in enumerate(data_rows, start=(2 if has_header else 1)):
+                if not row or all(not str(value).strip() for value in row):
+                    continue
+                try:
+                    x = float(str(row[0]).strip().replace("\u00a0", "").replace(" ", "").replace(",", "."))
+                except (ValueError, IndexError):
+                    self.status.set("Wiersz {} CSV: wartość x nie jest liczbą.".format(number))
+                    continue
+                if math.isfinite(x) and -1 <= x <= 1:
+                    key = round(x, 12)
+                    if key not in seen:
+                        seen.add(key)
+                        loaded.append(x)
+
+            self.points = loaded
+            self.status.set("Wczytano punkty: {}".format(len(loaded)))
         except OSError as error:
             self.status.set("Nie udało się wczytać pliku CSV: {}".format(error))
 
