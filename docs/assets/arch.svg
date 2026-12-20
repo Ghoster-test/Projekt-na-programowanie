@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 478" width="1600" height="956">
+  <defs>
+    <marker id="dash" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6" fill="none" stroke="#ff5f6d" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="478" fill="#0f141a"/>
+
+  <!-- linie polaczen -->
+  <!-- ArcCosFunction dziedziczy po TrigonometricFunction -->
+  <line x1="669" y1="176" x2="669" y2="118" stroke="#b48cff" stroke-width="1.6"/>
+  <polygon points="669,114 661,129 677,129" fill="#0d1115" stroke="#b48cff" stroke-width="1.6"/>
+
+  <!-- FunctionPlot dziedziczy po PointData -->
+  <path d="M290,352 V314 H131 V291" fill="none" stroke="#4da3ff" stroke-width="1.6"/>
+  <polygon points="131,287 123,302 139,302" fill="#0d1115" stroke="#4da3ff" stroke-width="1.6"/>
+
+  <!-- PointData rzuca DataError -->
+  <line x1="131" y1="176" x2="131" y2="105" stroke="#ff5f6d" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#dash)"/>
+  <text x="140" y="146" font-family="Consolas" font-size="9.5" fill="#ff8d97">rzuca wyjątek</text>
+
+  <!-- FunctionPlot kompozycja: self.function -->
+  <line x1="502" y1="410" x2="646" y2="290" stroke="#ff7a3d" stroke-width="1.6"/>
+  <polygon points="470,410 486,402 502,410 486,418" fill="#ff7a3d" stroke="#ff7a3d" stroke-width="1.2"/>
+  <rect x="532" y="334" width="86" height="16" rx="4" fill="#0d1115" opacity="0.88"/>
+  <text x="575" y="346" text-anchor="middle" font-family="Consolas" font-size="9.8" fill="#ffb48a">self.function</text>
+
+  <!-- Application kompozycja: self.plot -->
+  <line x1="530" y1="410" x2="502" y2="410" stroke="#59d499" stroke-width="1.6"/>
+  <polygon points="562,410 546,402 530,410 546,418" fill="#59d499" stroke="#59d499" stroke-width="1.2"/>
+  <text x="516" y="395" text-anchor="middle" font-family="Consolas" font-size="9.8" fill="#8fe0bb">self.plot</text>
+
+  <rect x="24" y="14" width="214" height="88" rx="10" fill="#141b22" stroke="#2c3946" stroke-width="1.4"/>
+<rect x="24" y="14" width="4.5" height="88" rx="2" fill="#ff5f6d"/>
+<text x="39" y="35" font-family="Bahnschrift, Segoe UI" font-size="15.5" font-weight="700" fill="#ffffff">DataError</text>
+<text x="226" y="34" text-anchor="end" font-family="Consolas" font-size="9.5" fill="#ff5f6d">wyjątek</text>
+<line x1="34" y1="44" x2="228" y2="44" stroke="#24303a" stroke-width="1"/>
+<text x="39" y="61.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">class DataError(Exception)</text>
+<text x="39" y="75.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">czytelne komunikaty błędów</text>
+<text x="226" y="94" text-anchor="end" font-family="Consolas" font-size="9" fill="#6d7e8c">linie 34–40</text>
+  <rect x="562" y="14" width="214" height="102" rx="10" fill="#141b22" stroke="#2c3946" stroke-width="1.4"/>
+<rect x="562" y="14" width="4.5" height="102" rx="2" fill="#b48cff"/>
+<text x="577" y="35" font-family="Bahnschrift, Segoe UI" font-size="15.5" font-weight="700" fill="#ffffff">TrigonometricFunction</text>
+<line x1="572" y1="44" x2="766" y2="44" stroke="#24303a" stroke-width="1"/>
+<text x="577" y="61.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">name = 'Funkcja trygonometryczna'</text>
+<text x="577" y="75.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">calculate(x) → NotImplementedError</text>
+<text x="577" y="90.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">description() → str</text>
+<text x="764" y="108" text-anchor="end" font-family="Consolas" font-size="9" fill="#6d7e8c">linie 148–166</text>
+  <rect x="24" y="176" width="214" height="112" rx="10" fill="#141b22" stroke="#2c3946" stroke-width="1.4"/>
+<rect x="24" y="176" width="4.5" height="112" rx="2" fill="#4da3ff"/>
+<text x="39" y="197" font-family="Bahnschrift, Segoe UI" font-size="15.5" font-weight="700" fill="#ffffff">PointData</text>
+<text x="226" y="196" text-anchor="end" font-family="Consolas" font-size="9.5" fill="#4da3ff">dane / CSV</text>
+<line x1="34" y1="206" x2="228" y2="206" stroke="#24303a" stroke-width="1"/>
+<text x="39" y="223.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">__init__(filename=None)</text>
+<text x="39" y="237.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">save_points(points)</text>
+<text x="39" y="252.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">load_points() → (xs, ys)</text>
+<text x="39" y="266.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">self.filename = Path(...)</text>
+<text x="226" y="280" text-anchor="end" font-family="Consolas" font-size="9" fill="#6d7e8c">linie 43–145</text>
+  <rect x="562" y="176" width="214" height="112" rx="10" fill="#141b22" stroke="#2c3946" stroke-width="1.4"/>
+<rect x="562" y="176" width="4.5" height="112" rx="2" fill="#ff7a3d"/>
+<text x="577" y="197" font-family="Bahnschrift, Segoe UI" font-size="15.5" font-weight="700" fill="#ffffff">ArcCosFunction</text>
+<text x="764" y="196" text-anchor="end" font-family="Consolas" font-size="9.5" fill="#ff7a3d">matematyka</text>
+<line x1="572" y1="206" x2="766" y2="206" stroke="#24303a" stroke-width="1"/>
+<text x="577" y="223.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">name = 'y = arccos(x)'</text>
+<text x="577" y="237.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">calculate(x) → np.arccos(x)</text>
+<text x="577" y="252.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">description() → str</text>
+<text x="577" y="266.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">dziedzina [-1, 1] → [0, π]</text>
+<text x="764" y="280" text-anchor="end" font-family="Consolas" font-size="9" fill="#6d7e8c">linie 169–188</text>
+  <rect x="240" y="352" width="230" height="112" rx="10" fill="#141b22" stroke="#2c3946" stroke-width="1.4"/>
+<rect x="240" y="352" width="4.5" height="112" rx="2" fill="#ff7a3d"/>
+<text x="255" y="373" font-family="Bahnschrift, Segoe UI" font-size="15.5" font-weight="700" fill="#ffffff">FunctionPlot</text>
+<text x="458" y="372" text-anchor="end" font-family="Consolas" font-size="9.5" fill="#ff7a3d">punkty + wykres</text>
+<line x1="250" y1="382" x2="460" y2="382" stroke="#24303a" stroke-width="1"/>
+<text x="255" y="399.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">__init__(filename=None)</text>
+<text x="255" y="413.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">self.function = ArcCosFunction()</text>
+<text x="255" y="428.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">generate_points(n=401)</text>
+<text x="255" y="442.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">plot_saved_points(pdf)</text>
+<text x="458" y="456" text-anchor="end" font-family="Consolas" font-size="9" fill="#6d7e8c">linie 191–286</text>
+  <rect x="562" y="352" width="214" height="112" rx="10" fill="#141b22" stroke="#2c3946" stroke-width="1.4"/>
+<rect x="562" y="352" width="4.5" height="112" rx="2" fill="#59d499"/>
+<text x="577" y="373" font-family="Bahnschrift, Segoe UI" font-size="15.5" font-weight="700" fill="#ffffff">Application</text>
+<text x="764" y="372" text-anchor="end" font-family="Consolas" font-size="9.5" fill="#59d499">interfejs</text>
+<line x1="572" y1="382" x2="766" y2="382" stroke="#24303a" stroke-width="1"/>
+<text x="577" y="399.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">self.plot = FunctionPlot()</text>
+<text x="577" y="413.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">self.points = []</text>
+<text x="577" y="428.0" font-family="Consolas" font-size="10.4" fill="#c3ced8">16 metod: GUI, CSV, PDF</text>
+<text x="577" y="442.5" font-family="Consolas" font-size="10.4" fill="#c3ced8">root.mainloop()</text>
+<text x="764" y="456" text-anchor="end" font-family="Consolas" font-size="9" fill="#6d7e8c">linie 289–643</text>
+</svg>
